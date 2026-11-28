@@ -118,6 +118,8 @@ jobs:
             -keyout /etc/nginx/ssl/privkey.pem \
             -out /etc/nginx/ssl/fullchain.pem \
             -subj "/CN=test.example.com" 2>/dev/null
+          # 让上游主机名 open-webui 在测试机上可解析（与 Docker 内置 DNS 行为一致）
+          echo "127.0.0.1 open-webui" | sudo tee -a /etc/hosts > /dev/null
           # 替换域名 / Replace domain
           sed 's/YOUR_DOMAIN/test.example.com/g' scripts/nginx.conf | \
             sudo tee /etc/nginx/conf.d/one-click-ai-test.conf > /dev/null
