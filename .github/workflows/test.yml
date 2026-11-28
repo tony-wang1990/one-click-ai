@@ -1,0 +1,262 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: write
+  issues: read
+  pull-requests: read
+
+jobs:
+  # =============================
+  # Shell 脚本语法检查
+  # Shell Script Linting
+  # =============================
+  shellcheck:
+    name: ShellCheck Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install ShellCheck
+        run: sudo apt-get install -y shellcheck
+
+      - name: Run ShellCheck on install.sh
+        run: |
+          shellcheck \
+            --severity=warning \
+            --shell=bash \
+            --external-sources \
+            install.sh
+        continue-on-error: false
+
+      - name: Run ShellCheck on manage.sh
+        run: |
+          shellcheck \
+            --severity=warning \
+            --shell=bash \
+            --external-sources \
+            manage.sh
+
+      - name: Check all shell scripts in scripts/
+        run: |
+          find scripts/ -name "*.sh" -exec shellcheck --severity=warning --shell=bash {} \;
+        if: hashFiles('scripts/*.sh') != ''
+
+  # =============================
+  # Docker Compose 配置验证
+  # Docker Compose Validation
+  # =============================
+  validate-compose:
+    name: Validate Docker Compose
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Create dummy .env for validation
+        run: |
+          cat > /opt/one-click-ai/.env <<EOF
+          DOMAIN=test.example.com
+          EMAIL=test@example.com
+          WEBUI_SECRET_KEY=test-secret-key-for-ci-validation
+          WEBUI_PORT=3000
+          OLLAMA_PORT=11434
+          ENABLE_GPU=n
+          OLLAMA_DATA_DIR=/tmp/test-ollama
+          WEBUI_DATA_DIR=/tmp/test-webui
+          SSL_DIR=/tmp/test-ssl
+          TZ=Asia/Shanghai
+          EOF
+          mkdir -p /tmp/test-ollama /tmp/test-webui /tmp/test-ssl
+
+      - name: Validate docker-compose.yml syntax
+        run: |
+          docker compose \
+            --env-file /opt/one-click-ai/.env \
+            -f docker-compose.yml \
+            config --quiet
+        env:
+          OLLAMA_DATA_DIR: /tmp/test-ollama
+          WEBUI_DATA_DIR: /tmp/test-webui
+          SSL_DIR: /tmp/test-ssl
+
+  # =============================
+  # Nginx 配置语法检查
+  # Nginx Config Validation
+  # =============================
+  validate-nginx:
+    name: Validate Nginx Config
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Nginx
+        run: sudo apt-get install -y nginx
+
+      - name: Substitute domain placeholder and test config
+        run: |
+          sudo mkdir -p /etc/nginx/conf.d /var/www/html
+          sudo mkdir -p /etc/nginx/ssl
+          # 生成测试证书 / Generate test certificate
+          sudo openssl req -x509 -nodes -days 1 \
+            -newkey rsa:2048 \
+            -keyout /etc/nginx/ssl/privkey.pem \
+            -out /etc/nginx/ssl/fullchain.pem \
+            -subj "/CN=test.example.com" 2>/dev/null
+          # 替换域名 / Replace domain
+          sed 's/YOUR_DOMAIN/test.example.com/g' scripts/nginx.conf | \
+            sudo tee /etc/nginx/conf.d/one-click-ai-test.conf > /dev/null
+          # 验证配置 / Test config
+          sudo nginx -t
+
+  # =============================
+  # 文件完整性检查
+  # File Integrity Check
+  # =============================
+  check-files:
+    name: Check Required Files
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check all required files exist
+        run: |
+          required_files=(
+            "install.sh"
+            "manage.sh"
+            "docker-compose.yml"
+            "scripts/nginx.conf"
+            ".env.example"
+            "README.md"
+            "LICENSE"
+            ".gitignore"
+          )
+          missing=0
+          for f in "${required_files[@]}"; do
+            if [[ ! -f "$f" ]]; then
+              echo "❌ Missing file: $f"
+              missing=$((missing + 1))
+            else
+              echo "✅ Found: $f"
+            fi
+          done
+          exit $missing
+
+      - name: Check scripts are executable
+        run: |
+          if [[ ! -x install.sh ]]; then
+            echo "⚠️  install.sh is not executable"
+            # Don't fail - git may strip permissions on Windows
+          fi
+
+      - name: Check script headers
+        run: |
+          # 确保脚本有 set -euo pipefail / Ensure scripts have set -euo pipefail
+          for script in install.sh manage.sh; do
+            if ! grep -q "set -euo pipefail" "$script"; then
+              echo "❌ $script missing 'set -euo pipefail'"
+              exit 1
+            fi
+            echo "✅ $script has proper error handling"
+          done
+
+  # =============================
+  # 自动创建 Release
+  # Auto Create Release on Tag
+  # =============================
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: [shellcheck, validate-compose, validate-nginx, check-files]
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get tag version
+        id: get_version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Generate Release Notes
+        id: release_notes
+        run: |
+          # 从 CHANGELOG 或 git log 生成发布说明
+          VERSION="${{ steps.get_version.outputs.VERSION }}"
+
+          # 获取自上个 tag 以来的提交
+          PREV_TAG=$(git tag --sort=-version:refname | grep "^v" | sed -n '2p' || echo "")
+
+          if [[ -n "$PREV_TAG" ]]; then
+            CHANGELOG=$(git log --pretty=format:"- %s (%h)" "${PREV_TAG}..HEAD" 2>/dev/null || echo "- Initial release")
+          else
+            CHANGELOG="- 🎉 Initial release"
+          fi
+
+          cat > /tmp/release_notes.md <<EOF
+          ## one-click-ai ${VERSION}
+
+          ### 🚀 一键安装 / Quick Install
+
+          \`\`\`bash
+          bash <(curl -fsSL https://raw.githubusercontent.com/tony-wang1990/one-click-ai/main/install.sh)
+          \`\`\`
+
+          ### 📝 更新内容 / Changelog
+
+          ${CHANGELOG}
+
+          ### 📋 系统支持 / Supported Systems
+
+          | OS | Version |
+          |---|---|
+          | Ubuntu | 20.04 / 22.04 / 24.04 |
+          | Debian | 11 / 12 |
+          | CentOS | 8 / 9 |
+          | Rocky Linux | 8 / 9 |
+
+          ---
+
+          **完整文档 / Full docs:** https://github.com/tony-wang1990/one-click-ai#readme
+          EOF
+
+      - name: Create release archive
+        run: |
+          VERSION="${{ steps.get_version.outputs.VERSION }}"
+          # 创建发布压缩包 / Create release archive
+          tar czf "one-click-ai-${VERSION}.tar.gz" \
+            --transform "s,^,one-click-ai-${VERSION}/," \
+            install.sh manage.sh docker-compose.yml \
+            scripts/ .env.example README.md LICENSE
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.get_version.outputs.VERSION }}
+          name: "one-click-ai ${{ steps.get_version.outputs.VERSION }}"
+          body_path: /tmp/release_notes.md
+          draft: false
+          prerelease: ${{ contains(steps.get_version.outputs.VERSION, '-') }}
+          files: |
+            one-click-ai-${{ steps.get_version.outputs.VERSION }}.tar.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
