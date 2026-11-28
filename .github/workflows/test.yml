@@ -221,7 +221,9 @@ jobs:
           EOF
           sudo cp docker-compose.yml /opt/one-click-ai/docker-compose.yml
           sudo cp /tmp/one-click-ai-test.env /opt/one-click-ai/.env
-          sudo chmod 600 /opt/one-click-ai/.env
+          # 注意：这里用 644 而非 600，因为后续 docker compose 以 runner 用户运行，
+          # 需要能读取 .env；里面的密钥只是 CI 测试用的假值，不是真实密钥。
+          sudo chmod 644 /opt/one-click-ai/.env
 
       - name: Start stack
         run: |
