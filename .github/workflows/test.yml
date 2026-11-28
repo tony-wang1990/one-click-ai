@@ -180,6 +180,97 @@ jobs:
           done
 
   # =============================
+  # 运行时冒烟测试：在 runner（带 Docker 的真机，4 核 / 16GB）上
+  # 真实启动整套服务并验证，用于弥补本地无法运行 Docker 的缺口。
+  # Runtime Smoke Test: actually boot the stack on the runner
+  # (a real machine with Docker, 4 vCPU / 16GB RAM) and verify it.
+  # =============================
+  smoke-test:
+    name: Smoke Test (Runtime)
+    runs-on: ubuntu-latest
+    needs: [shellcheck, validate-compose, validate-nginx, check-files]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Prepare test config
+        run: |
+          sudo mkdir -p /opt/one-click-ai/ssl /opt/one-click-ai/data /etc/nginx/conf.d /var/www/html
+          # 自签证书（测试用）/ Self-signed cert for testing
+          sudo openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
+            -keyout /opt/one-click-ai/ssl/privkey.pem \
+            -out /opt/one-click-ai/ssl/fullchain.pem \
+            -subj "/CN=test.example.com" 2>/dev/null
+          sudo chmod 600 /opt/one-click-ai/ssl/*.pem
+          # Nginx 配置：用仓库模板替换域名 / Nginx config from repo template
+          sed 's/YOUR_DOMAIN/test.example.com/g' scripts/nginx.conf | \
+            sudo tee /etc/nginx/conf.d/one-click-ai.conf > /dev/null
+          # .env（测试密钥，仅 CI 用）/ Test .env (CI only)
+          cat > /tmp/one-click-ai-test.env << 'EOF'
+          DOMAIN=test.example.com
+          EMAIL=test@example.com
+          WEBUI_SECRET_KEY=test-only-not-a-real-secret-0123456789abcdef
+          WEBUI_PORT=3000
+          OLLAMA_PORT=11434
+          ENABLE_GPU=n
+          OLLAMA_DATA_DIR=/opt/one-click-ai/data/ollama
+          WEBUI_DATA_DIR=/opt/one-click-ai/data/webui
+          SSL_DIR=/opt/one-click-ai/ssl
+          TZ=Etc/UTC
+          EOF
+          sudo cp docker-compose.yml /opt/one-click-ai/docker-compose.yml
+          sudo cp /tmp/one-click-ai-test.env /opt/one-click-ai/.env
+          sudo chmod 600 /opt/one-click-ai/.env
+
+      - name: Start stack
+        run: |
+          cd /opt/one-click-ai
+          docker compose up -d
+          echo "--- containers ---"
+          docker compose ps
+
+      - name: Wait for services
+        run: |
+          # 等 Ollama API 就绪（最多 3 分钟）
+          for i in $(seq 1 36); do
+            if curl -sf http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then echo "Ollama OK"; break; fi
+            sleep 5
+          done
+          curl -sf http://127.0.0.1:11434/api/tags || { echo "Ollama did not come up"; docker compose -f /opt/one-click-ai/docker-compose.yml logs; exit 1; }
+          # 等 WebUI 就绪（最多 3 分钟）
+          for i in $(seq 1 36); do
+            if curl -sf http://127.0.0.1:3000/health >/dev/null 2>&1; then echo "WebUI OK"; break; fi
+            sleep 5
+          done
+          curl -sf http://127.0.0.1:3000/health || { echo "WebUI did not come up"; docker compose -f /opt/one-click-ai/docker-compose.yml logs open-webui; exit 1; }
+          # Nginx 反代：应返回 WebUI（绝不能是 502）
+          code=$(curl -sk --resolve test.example.com:443:127.0.0.1 -o /dev/null -w "%{http_code}" https://test.example.com/)
+          echo "nginx https status: $code"
+          if [[ "$code" == "502" || "$code" == "000" ]]; then
+            echo "Nginx proxy failed (HTTP $code)"
+            docker compose -f /opt/one-click-ai/docker-compose.yml logs nginx
+            exit 1
+          fi
+
+      - name: Pull light model and test inference
+        run: |
+          docker exec one-click-ai-ollama ollama pull deepseek-r1:1.5b
+          docker exec one-click-ai-ollama ollama list
+          # 短推理验证（CPU 上 1.5B 模型，限时 180 秒）
+          timeout 180 docker exec one-click-ai-ollama ollama run deepseek-r1:1.5b "Say hello in one short sentence." || {
+            echo "Inference test failed or timed out"
+            docker compose -f /opt/one-click-ai/docker-compose.yml logs ollama
+            exit 1
+          }
+
+      - name: Cleanup
+        if: always()
+        run: |
+          cd /opt/one-click-ai
+          docker compose down -v || true
+
+  # =============================
   # 自动创建 Release
   # Auto Create Release on Tag
   # =============================
