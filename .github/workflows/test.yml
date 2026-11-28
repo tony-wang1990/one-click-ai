@@ -208,11 +208,15 @@ jobs:
           # Nginx 配置：用仓库模板替换域名 / Nginx config from repo template
           sed 's/YOUR_DOMAIN/test.example.com/g' scripts/nginx.conf | \
             sudo tee /etc/nginx/conf.d/one-click-ai.conf > /dev/null
-          # .env（测试密钥，仅 CI 用）/ Test .env (CI only)
-          cat > /tmp/one-click-ai-test.env << 'EOF'
+          # .env（测试密钥，仅 CI 用；用安装器同款 openssl rand -hex 32 生成，
+          # 64 字符，Open-WebUI 会 SHA-256 派生出合法 Fernet 密钥。
+          # 注意：密钥长度不能恰好是 44 字符，否则会被当作 Fernet 密钥原文使用，
+          # 若不是合法的 32 字节 base64 编码，WebUI 启动会直接崩溃。）
+          TEST_SECRET_KEY=$(openssl rand -hex 32)
+          cat > /tmp/one-click-ai-test.env << EOF
           DOMAIN=test.example.com
           EMAIL=test@example.com
-          WEBUI_SECRET_KEY=test-only-not-a-real-secret-0123456789abcdef
+          WEBUI_SECRET_KEY=${TEST_SECRET_KEY}
           WEBUI_PORT=3000
           OLLAMA_PORT=11434
           ENABLE_GPU=n
