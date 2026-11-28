@@ -1,0 +1,138 @@
+# =============================================================================
+# one-click-ai .gitignore
+# =============================================================================
+
+# =====================
+# 敏感配置文件（绝不提交！）
+# Sensitive config files (NEVER commit!)
+# =====================
+.env
+!.env.example
+
+# SSL 证书和私钥
+# SSL certificates and private keys
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+ssl/
+
+# acme.sh 相关
+# acme.sh related
+.acme.sh/
+
+# =====================
+# 数据目录（大文件，不提交）
+# Data directories (large files, don't commit)
+# =====================
+data/
+data/ollama/
+data/webui/
+backup/
+logs/
+
+# =====================
+# 操作系统文件
+# OS-specific files
+# =====================
+
+# macOS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msm
+*.msp
+
+# Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# =====================
+# 编辑器和 IDE
+# Editors and IDEs
+# =====================
+
+# VSCode
+.vscode/
+*.code-workspace
+
+# JetBrains
+.idea/
+*.iml
+*.iws
+
+# Vim
+*.swp
+*.swo
+*~
+
+# Emacs
+*~
+\#*\#
+/.emacs.desktop
+/.emacs.desktop.lock
+*.elc
+auto-save-list
+tramp
+
+# =====================
+# 临时文件
+# Temporary files
+# =====================
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.orig
+
+# =====================
+# 日志文件
+# Log files
+# =====================
+*.log
+!example-logs/*.log
+
+# =====================
+# 安装包和压缩文件
+# Packages and archives
+# =====================
+*.tar.gz
+*.zip
+*.rar
+*.7z
+
+# 但保留 release 目录下的
+# But keep files in releases/
+!releases/*.tar.gz
+
+# =====================
+# Docker 相关
+# Docker related
+# =====================
+# docker-compose.override.yml 允许本地覆盖
+# docker-compose.override.yml allows local overrides
+# docker-compose.override.yml  # 取消注释以忽略
+
+# =====================
+# 测试输出
+# Test outputs
+# =====================
+test-output/
+shellcheck-report.txt
