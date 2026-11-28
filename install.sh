@@ -728,7 +728,7 @@ server {
 
     # 反向代理到 Open-WebUI / Reverse proxy to Open-WebUI
     location / {
-        proxy_pass http://127.0.0.1:${WEBUI_PORT};
+        proxy_pass http://open-webui:${WEBUI_PORT};
         proxy_http_version 1.1;
 
         # WebSocket 支持（SSE流式输出必须）/ WebSocket support (required for SSE streaming)
@@ -755,7 +755,7 @@ server {
 
     # 健康检查端点 / Health check endpoint
     location /health {
-        proxy_pass http://127.0.0.1:${WEBUI_PORT}/health;
+        proxy_pass http://open-webui:${WEBUI_PORT}/health;
         access_log off;
     }
 
