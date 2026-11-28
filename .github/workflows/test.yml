@@ -68,7 +68,7 @@ jobs:
 
       - name: Create dummy .env for validation
         run: |
-          cat > /opt/one-click-ai/.env <<EOF
+          cat > /tmp/one-click-ai-test.env <<EOF
           DOMAIN=test.example.com
           EMAIL=test@example.com
           WEBUI_SECRET_KEY=test-secret-key-for-ci-validation
@@ -85,7 +85,7 @@ jobs:
       - name: Validate docker-compose.yml syntax
         run: |
           docker compose \
-            --env-file /opt/one-click-ai/.env \
+            --env-file /tmp/one-click-ai-test.env \
             -f docker-compose.yml \
             config --quiet
         env:
