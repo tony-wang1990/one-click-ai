@@ -12,7 +12,12 @@
 # =============================================================================
 
 set -euo pipefail
-IFS=$'\n\t'
+
+# 注意：不要在这里设置 IFS=$'\n\t' 之类的受限 IFS，
+# 脚本依赖默认 IFS 对命令字符串做空格分词（如 PKG_UPDATE/PKG_INSTALL 数组展开
+# 与 read -ra 拆分多模型选择），受限 IFS 会导致这些调用整体被当成一条不存在的命令
+# Do NOT set a restricted IFS here: the script relies on the default IFS
+# for word-splitting command strings and multi-model selection (read -ra).
 
 # =============================================================================
 # 全局变量 / Global Variables
@@ -128,20 +133,20 @@ detect_os() {
     case "${OS_ID}" in
         ubuntu)
             PKG_MANAGER="apt"
-            PKG_UPDATE="apt-get update -qq"
-            PKG_INSTALL="apt-get install -y -qq"
+            PKG_UPDATE=("apt-get" "update" "-qq")
+            PKG_INSTALL=("apt-get" "install" "-y" "-qq")
             FIREWALL_CMD="ufw"
             ;;
         debian)
             PKG_MANAGER="apt"
-            PKG_UPDATE="apt-get update -qq"
-            PKG_INSTALL="apt-get install -y -qq"
+            PKG_UPDATE=("apt-get" "update" "-qq")
+            PKG_INSTALL=("apt-get" "install" "-y" "-qq")
             FIREWALL_CMD="ufw"
             ;;
         centos|rhel|rocky|almalinux)
             PKG_MANAGER="dnf"
-            PKG_UPDATE="dnf check-update -q || true"
-            PKG_INSTALL="dnf install -y -q"
+            PKG_UPDATE=("dnf" "check-update" "-q")
+            PKG_INSTALL=("dnf" "install" "-y" "-q")
             FIREWALL_CMD="firewalld"
             ;;
         *)
@@ -239,7 +244,8 @@ check_system_resources() {
 install_dependencies() {
     step "安装基础依赖 / Installing Base Dependencies"
 
-    ${PKG_UPDATE} || warn "软件源更新失败，继续安装 / Package update failed, continuing..."
+    # 更新软件源（dnf 的 check-update 在有可用更新时返回 100，并非错误）
+    "${PKG_UPDATE[@]}" || [[ "${PKG_MANAGER}" == "dnf" ]] || warn "软件源更新失败，继续安装 / Package update failed, continuing..."
 
     local packages=("curl" "wget" "git" "openssl" "ca-certificates" "gnupg" "lsb-release" "net-tools")
 
@@ -252,7 +258,7 @@ install_dependencies() {
     for pkg in "${packages[@]}"; do
         if ! command -v "${pkg}" &>/dev/null && ! dpkg -l "${pkg}" &>/dev/null 2>&1; then
             info "安装 / Installing: ${pkg}"
-            ${PKG_INSTALL} "${pkg}" || warn "安装 ${pkg} 失败，继续... / Failed to install ${pkg}, continuing..."
+            "${PKG_INSTALL[@]}" "${pkg}" || warn "安装 ${pkg} 失败，继续... / Failed to install ${pkg}, continuing..."
         fi
     done
 
@@ -294,12 +300,12 @@ install_docker() {
     # 安装 docker-compose plugin
     info "安装 Docker Compose / Installing Docker Compose..."
     if [[ "${PKG_MANAGER}" == "apt" ]]; then
-        ${PKG_INSTALL} docker-compose-plugin || {
+        "${PKG_INSTALL[@]}" docker-compose-plugin || {
             # 备选：独立安装
             install_docker_compose_standalone
         }
     else
-        ${PKG_INSTALL} docker-compose-plugin || install_docker_compose_standalone
+        "${PKG_INSTALL[@]}" docker-compose-plugin || install_docker_compose_standalone
     fi
 
     systemctl enable docker --quiet
@@ -319,12 +325,12 @@ install_docker_manual() {
             echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
                 https://download.docker.com/linux/${OS_ID} $(. /etc/os-release && echo "${VERSION_CODENAME}") stable" | \
                 tee /etc/apt/sources.list.d/docker.list > /dev/null
-            ${PKG_UPDATE}
-            ${PKG_INSTALL} docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+            "${PKG_UPDATE[@]}"
+            "${PKG_INSTALL[@]}" docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
             ;;
         dnf)
             dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
-            ${PKG_INSTALL} docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+            "${PKG_INSTALL[@]}" docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
             ;;
     esac
 }
