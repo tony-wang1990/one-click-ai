@@ -31,8 +31,11 @@ readonly COMPOSE_FILE="${INSTALL_DIR}/docker-compose.yml"
 readonly ENV_FILE="${INSTALL_DIR}/.env"
 readonly NGINX_CONF_DIR="/etc/nginx/conf.d"
 readonly ACME_HOME="/root/.acme.sh"
-readonly WEBUI_PORT="3000"
-readonly OLLAMA_PORT="11434"
+# 注意：这两个端口不要加 readonly，start_services 会 source .env，
+# .env 里同样定义了 WEBUI_PORT/OLLAMA_PORT，readonly 会导致赋值失败
+# （"readonly variable"）并触发 set -e 退出。默认值与 .env 生成值一致。
+WEBUI_PORT="3000"
+OLLAMA_PORT="11434"
 readonly MIN_DISK_GB=20
 readonly MIN_RAM_GB=4
 
@@ -388,7 +391,7 @@ get_user_config() {
     while true; do
         echo -e "${YELLOW}请输入您的域名（例如：ai.example.com）${RESET}"
         echo -e "${YELLOW}Enter your domain (e.g., ai.example.com)${RESET}"
-        read -rp "Domain: " DOMAIN
+        read -rp "Domain: " DOMAIN || fatal "无法读取输入，请在交互式终端中运行安装 / Cannot read input, please run the installer in an interactive terminal"
         DOMAIN="${DOMAIN// /}"  # 去除空格
         if [[ -z "${DOMAIN}" ]]; then
             warn "域名不能为空 / Domain cannot be empty"
@@ -404,7 +407,7 @@ get_user_config() {
     while true; do
         echo -e "${YELLOW}请输入邮箱地址（用于SSL证书通知）${RESET}"
         echo -e "${YELLOW}Enter email address (for SSL certificate notifications)${RESET}"
-        read -rp "Email: " EMAIL
+        read -rp "Email: " EMAIL || fatal "无法读取输入，请在交互式终端中运行安装 / Cannot read input, please run the installer in an interactive terminal"
         EMAIL="${EMAIL// /}"
         if [[ -z "${EMAIL}" ]]; then
             warn "邮箱不能为空 / Email cannot be empty"
@@ -420,7 +423,7 @@ get_user_config() {
     if [[ "${HAS_NVIDIA_GPU}" == "true" ]]; then
         echo -e "${YELLOW}检测到NVIDIA GPU，是否启用GPU加速？(y/n, 默认y)${RESET}"
         echo -e "${YELLOW}NVIDIA GPU detected, enable GPU acceleration? (y/n, default y)${RESET}"
-        read -rp "Enable GPU? [y/N]: " ENABLE_GPU_INPUT
+        read -rp "Enable GPU? [y/N]: " ENABLE_GPU_INPUT || true
         ENABLE_GPU="${ENABLE_GPU_INPUT:-y}"
         ENABLE_GPU="${ENABLE_GPU,,}"  # 转小写
     else
@@ -466,7 +469,7 @@ select_ai_models() {
     while true; do
         echo -e "${YELLOW}请输入模型编号（多个用空格或逗号分隔，例如: 1 2 或 1,2）${RESET}"
         echo -e "${YELLOW}Enter model numbers (multiple: space or comma separated, e.g.: 1 2 or 1,2)${RESET}"
-        read -rp "Model selection: " model_input
+        read -rp "Model selection: " model_input || fatal "无法读取输入，请在交互式终端中运行安装 / Cannot read input, please run the installer in an interactive terminal"
 
         # 解析输入
         # 将逗号替换为空格，然后分割
@@ -501,6 +504,26 @@ select_ai_models() {
 
     if [[ "${#SELECTED_MODELS[@]}" -gt 0 ]]; then
         info "已选择模型 / Selected models: ${SELECTED_MODELS[*]}"
+
+        # 检查所选模型内存需求：模型本身 + 约 2GB（Ollama/WebUI/Docker 开销），
+        # 无 GPU 时模型载入内存，显存需求即约等于内存需求。
+        # 若内存不足仅警告不阻断（用户可能有 swap 或自行承担风险）。
+        local total_ram max_model_ram model_ram required_ram
+        total_ram=$(awk '/MemTotal/ {printf "%.0f", $2/1024/1024}' /proc/meminfo)
+        max_model_ram=0
+        for m in "${SELECTED_MODELS[@]}"; do
+            case "${m}" in
+                deepseek-r1:7b|qwen2.5:7b) model_ram=5 ;;
+                llama3.1:8b|gemma2:9b) model_ram=6 ;;
+                deepseek-r1:1.5b) model_ram=1 ;;
+                *) model_ram=0 ;;
+            esac
+            [[ "${model_ram}" -gt "${max_model_ram}" ]] && max_model_ram="${model_ram}"
+        done
+        required_ram=$((max_model_ram + 2))
+        if [[ "${total_ram}" -lt "${required_ram}" ]]; then
+            warn "所选模型约需 ${required_ram}GB 内存（模型约 ${max_model_ram}GB + 系统开销约 2GB），当前仅 ${total_ram}GB，运行时可能内存不足，建议改选轻量模型 / Selected model needs ~${required_ram}GB RAM but only ${total_ram}GB available, may run out of memory"
+        fi
     fi
 }
 
@@ -792,7 +815,7 @@ install_ssl_cert() {
         warn "域名解析IP(${domain_ip})与服务器IP(${server_ip})不一致，SSL申请可能失败"
         warn "Domain IP(${domain_ip}) != Server IP(${server_ip}), SSL may fail"
         echo -e "${YELLOW}是否继续？(y/n) / Continue? (y/n)${RESET}"
-        read -rp "[y/N]: " continue_ssl
+        read -rp "[y/N]: " continue_ssl || continue_ssl=""
         if [[ "${continue_ssl,,}" != "y" ]]; then
             warn "跳过SSL证书申请 / Skipping SSL certificate"
             setup_self_signed_cert
@@ -1036,7 +1059,7 @@ cleanup_on_error() {
         error "查看日志 / Check log: ${LOG_FILE}"
         echo ""
         echo -e "${YELLOW}是否要清理已安装的文件？/ Clean up installed files? (y/n)${RESET}"
-        read -rp "[y/N]: " cleanup_input
+        read -rp "[y/N]: " cleanup_input || cleanup_input=""
         if [[ "${cleanup_input,,}" == "y" ]]; then
             info "清理中 / Cleaning up..."
             cd "${INSTALL_DIR}" 2>/dev/null && docker compose down -v 2>/dev/null || true

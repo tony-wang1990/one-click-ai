@@ -49,15 +49,27 @@
 |------|----------|----------|
 | 操作系统 | Ubuntu 20.04 / Debian 11 | Ubuntu 22.04 / Debian 12 |
 | CPU | 2 核心 | 4+ 核心 |
-| 内存 | 4 GB | 8+ GB |
-| 磁盘 | 20 GB | 50+ GB（模型文件较大） |
-| 网络 | 能访问 Docker Hub | 带宽越大越好 |
-| 域名 | 必须（A 记录指向 VPS IP） | — |
+| 内存 | 4 GB（仅够跑 1.5B 模型） | 8+ GB（7B 模型）/ 16+ GB（14B 模型） |
+| 磁盘 | 20 GB 可用空间 | 50+ GB（模型文件较大） |
+| 网络 | 能访问 Docker Hub、Ollama 仓库、Let's Encrypt | 带宽越大越好 |
+| 域名 | 必须（A 记录指向 VPS IP，否则只能用自签证书） | — |
 | 端口 | 80、443 未被占用 | — |
+| 初始化系统 | systemd | — |
 
-支持的操作系统：Ubuntu 20.04 / 22.04 / 24.04、Debian 11 / 12、CentOS 8 / 9 Stream、Rocky Linux 8 / 9、AlmaLinux 8 / 9。
+支持的操作系统：Ubuntu 20.04 / 22.04 / 24.04、Debian 11 / 12、CentOS 8 / 9 Stream、Rocky Linux 8 / 9、AlmaLinux 8 / 9（x86_64 / ARM64）。
 
 > 模型存储说明：一个 7B 模型约占 4–5 GB 磁盘。安装本身一条命令即可完成，总耗时取决于网速与所选模型大小（下载模型可能需要十几分钟甚至更久）。
+
+### ⚠️ 部署限制（请先确认你的机器符合条件）
+
+**不是任何一台机器都能部署。** 以下情况无法正常运行，请勿尝试：
+
+- **内存不足**：1–2 GB 内存的 VPS（如 1 GB 的低价年付 VPS）**无法运行**，Ollama 启动即会内存不足。4 GB 内存**只能**跑 `deepseek-r1:1.5b`（约需 3 GB）；7B 模型约需 7 GB、8B/9B 约需 8 GB、14B 约需 12 GB，内存不够时安装器会警告，强行安装会在加载模型时 OOM 崩溃。
+- **没有 Docker 运行环境**：本项目依赖 Docker 的桥接网络（需要 `NET_ADMIN` 权限创建网桥与 iptables 规则）。在受限容器/沙箱环境（如某些云端 IDE、无 NET_ADMIN 权限的容器）里 Docker 守护进程无法启动，**无法部署**。必须是一台能正常运行 Docker 的独立主机或 VPS，且使用 systemd。
+- **无公网 IP / 无域名**：没有解析到本机的域名时，只能生成自签名证书，浏览器会显示安全警告；Let's Encrypt 证书需要域名 A 记录指向服务器 IP 且 80 端口可从公网访问。
+- **CPU 推理较慢**：无 GPU 时大模型推理速度慢，7B 以上模型在低配 CPU 上回答可能需要数十秒；低配机器请只选 1.5B 模型。
+
+如果你的机器是 1 GB 内存的超低价 VPS，或在受限容器里，请不要安装本项目——它不是为那种环境设计的。
 
 ## 🚀 快速开始
 
@@ -234,13 +246,25 @@ docker compose up -d --no-deps open-webui
 |-------------|---------|-------------|
 | OS | Ubuntu 20.04 / Debian 11 | Ubuntu 22.04 / Debian 12 |
 | CPU | 2 cores | 4+ cores |
-| RAM | 4 GB | 8+ GB |
-| Disk | 20 GB | 50+ GB (models are large) |
-| Network | Docker Hub access | Higher bandwidth preferred |
-| Domain | Required (A record pointing to the VPS IP) | — |
+| RAM | 4 GB (only enough for the 1.5B model) | 8+ GB (7B models) / 16+ GB (14B models) |
+| Disk | 20 GB free space | 50+ GB (models are large) |
+| Network | Docker Hub, Ollama registry, Let's Encrypt reachable | Higher bandwidth preferred |
+| Domain | Required (A record pointing to the VPS IP, otherwise self-signed cert only) | — |
 | Ports | 80 and 443 must be free | — |
+| Init system | systemd | — |
 
-Supported OS: Ubuntu 20.04 / 22.04 / 24.04, Debian 11 / 12, CentOS 8 / 9 Stream, Rocky Linux 8 / 9, AlmaLinux 8 / 9.
+Supported OS: Ubuntu 20.04 / 22.04 / 24.04, Debian 11 / 12, CentOS 8 / 9 Stream, Rocky Linux 8 / 9, AlmaLinux 8 / 9 (x86_64 / ARM64).
+
+### ⚠️ Deployment Limitations (check before installing)
+
+**Not every machine can run this.** The following setups will not work — please do not try:
+
+- **Not enough RAM**: A 1–2 GB VPS (e.g. a cheap $10/yr 1 GB VPS) **cannot run this** — Ollama will run out of memory on start. 4 GB RAM can **only** run `deepseek-r1:1.5b` (~3 GB total). 7B models need ~7 GB, 8B/9B ~8 GB, 14B ~12 GB in total; the installer warns when RAM is insufficient, and forcing a large model will crash with OOM while loading.
+- **No working Docker environment**: This project relies on Docker bridge networking (needs `NET_ADMIN` to create bridges and iptables rules). It will **not deploy** inside restricted containers/sandboxes without `NET_ADMIN` (e.g. some cloud IDEs or container-based dev environments). You need a dedicated host or VPS that can run Docker normally, with systemd.
+- **No public IP / no domain**: Without a domain resolving to the server, only a self-signed certificate is issued and browsers will show a security warning. A Let's Encrypt certificate requires the domain's A record to point at the server IP with port 80 reachable from the internet.
+- **Slow CPU inference**: Without a GPU, large models are slow on CPU; 7B+ models on a low-end CPU can take tens of seconds per reply. On low-end machines, use only the 1.5B model.
+
+If your machine is a 1 GB ultra-budget VPS or a restricted container, do not install this project — it is not designed for that environment.
 
 ## 🚀 Quick Start
 
