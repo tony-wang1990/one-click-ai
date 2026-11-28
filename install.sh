@@ -185,13 +185,38 @@ check_root() {
 check_system_resources() {
     step "检查系统资源 / Checking System Resources"
 
-    # 检查磁盘空间
-    local available_disk
-    available_disk=$(df -BG / | awk 'NR==2 {gsub(/G/,"",$4); print $4}')
-    if [[ "${available_disk}" -lt "${MIN_DISK_GB}" ]]; then
-        fatal "磁盘空间不足！需要至少${MIN_DISK_GB}GB，当前可用${available_disk}GB\nInsufficient disk space! Need ${MIN_DISK_GB}GB, available: ${available_disk}GB"
+    # 检查磁盘空间：项目数据与 Docker 镜像可能位于不同文件系统
+    # （例如 Docker 的 data-root 指向大容量挂载点），统计两者可用空间之和，
+    # 同一文件系统只计一次，避免重复计算
+    # Disk space: sum free space of the filesystems holding project data
+    # and Docker images (a shared filesystem is counted only once)
+    local install_parent docker_root install_free docker_free total_free
+    local install_dev docker_dev cfg_root
+    install_parent="$(dirname "${INSTALL_DIR}")"
+    install_free=$(df -BG --output=avail "${install_parent}" | tail -n 1 | tr -dc '0-9')
+    install_dev=$(df --output=source "${install_parent}" | tail -n 1 | tr -d ' ')
+    docker_root="/var/lib/docker"
+    if [[ -f /etc/docker/daemon.json ]]; then
+        cfg_root=$(sed -n 's/.*"data-root"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /etc/docker/daemon.json 2>/dev/null || true)
+        [[ -n "${cfg_root}" ]] && docker_root="${cfg_root}"
     fi
-    success "磁盘空间 / Disk space: ${available_disk}GB 可用/available"
+    # Docker 数据目录可能尚不存在，用其父目录代替
+    if [[ -d "${docker_root}" ]]; then
+        docker_free=$(df -BG --output=avail "${docker_root}" | tail -n 1 | tr -dc '0-9')
+        docker_dev=$(df --output=source "${docker_root}" | tail -n 1 | tr -d ' ')
+    else
+        docker_free=$(df -BG --output=avail "$(dirname "${docker_root}")" | tail -n 1 | tr -dc '0-9')
+        docker_dev=$(df --output=source "$(dirname "${docker_root}")" | tail -n 1 | tr -d ' ')
+    fi
+    if [[ "${install_dev}" == "${docker_dev}" ]]; then
+        total_free="${install_free}"
+    else
+        total_free=$((install_free + docker_free))
+    fi
+    if [[ "${total_free}" -lt "${MIN_DISK_GB}" ]]; then
+        fatal "磁盘空间不足！需要至少${MIN_DISK_GB}GB，当前可用${total_free}GB\nInsufficient disk space! Need ${MIN_DISK_GB}GB, available: ${total_free}GB"
+    fi
+    success "磁盘空间 / Disk space: ${total_free}GB 可用/available"
 
     # 检查内存
     local total_ram
