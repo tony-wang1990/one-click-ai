@@ -79,7 +79,9 @@ services:
     #           count: all
     #           capabilities: [gpu]
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:${OLLAMA_PORT:-11434}/api/tags || exit 1"]
+      # 注意：ollama 镜像是精简的 ubuntu:24.04，只装了 ca-certificates/libvulkan1/libopenblas0，
+      # 没有 curl，用 curl 做健康检查会永远失败导致容器 unhealthy。用自带的 ollama CLI 代替。
+      test: ["CMD-SHELL", "OLLAMA_HOST=127.0.0.1:${OLLAMA_PORT:-11434} ollama list"]
       interval: 30s
       timeout: 10s
       retries: 5

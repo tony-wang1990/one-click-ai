@@ -623,7 +623,9 @@ services:
       - OLLAMA_ORIGINS=*
       - OLLAMA_HOST=0.0.0.0
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      # 注意：ollama 镜像是精简的 ubuntu:24.04，没有 curl，用 curl 做健康检查会永远失败
+      # 导致容器 unhealthy、依赖它的 WebUI 无法启动。用自带的 ollama CLI 代替。
+      test: ["CMD-SHELL", "OLLAMA_HOST=127.0.0.1:\${OLLAMA_PORT:-11434} ollama list"]
       interval: 30s
       timeout: 10s
       retries: 5
