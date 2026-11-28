@@ -196,7 +196,9 @@ jobs:
 
       - name: Prepare test config
         run: |
-          sudo mkdir -p /opt/one-click-ai/ssl /opt/one-click-ai/data /etc/nginx/conf.d /var/www/html
+          # 数据目录必须预先存在：compose 用 bind 挂载 data/ollama 与 data/webui，
+          # 源目录不存在时容器创建会失败（与安装器的 setup_directories 保持一致）
+          sudo mkdir -p /opt/one-click-ai/ssl /opt/one-click-ai/data/ollama /opt/one-click-ai/data/webui /opt/one-click-ai/data/nginx /etc/nginx/conf.d /var/www/html
           # 自签证书（测试用）/ Self-signed cert for testing
           sudo openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
             -keyout /opt/one-click-ai/ssl/privkey.pem \
