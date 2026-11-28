@@ -10,7 +10,6 @@ IFS=$'\n\t'
 readonly INSTALL_DIR="/opt/one-click-ai"
 readonly ENV_FILE="${INSTALL_DIR}/.env"
 readonly COMPOSE_FILE="${INSTALL_DIR}/docker-compose.yml"
-readonly LOG_DIR="${INSTALL_DIR}/logs"
 readonly BACKUP_DIR="${INSTALL_DIR}/backup"
 
 # =============================================================================
@@ -18,10 +17,10 @@ readonly BACKUP_DIR="${INSTALL_DIR}/backup"
 # =============================================================================
 if [[ -t 1 ]] && [[ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ]]; then
     RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
-    BLUE='\033[0;34m'; CYAN='\033[0;36m'; MAGENTA='\033[0;35m'
+    BLUE='\033[0;34m'; CYAN='\033[0;36m'
     BOLD='\033[1m'; DIM='\033[2m'; RESET='\033[0m'
 else
-    RED=''; GREEN=''; YELLOW=''; BLUE=''; CYAN=''; MAGENTA=''; BOLD=''; DIM=''; RESET=''
+    RED=''; GREEN=''; YELLOW=''; BLUE=''; CYAN=''; BOLD=''; DIM=''; RESET=''
 fi
 
 # =============================================================================
@@ -52,8 +51,10 @@ check_root() {
 }
 
 load_env() {
+    set -a
     # shellcheck source=/dev/null
-    set -a; source "${ENV_FILE}"; set +a
+    source "${ENV_FILE}"
+    set +a
 }
 
 cd_install() {

@@ -18,7 +18,8 @@ IFS=$'\n\t'
 # 全局变量 / Global Variables
 # =============================================================================
 readonly SCRIPT_VERSION="1.0.0"
-readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
 readonly LOG_FILE="/var/log/one-click-ai-install.log"
 readonly INSTALL_DIR="/opt/one-click-ai"
 readonly COMPOSE_FILE="${INSTALL_DIR}/docker-compose.yml"
@@ -119,7 +120,6 @@ detect_os() {
         # shellcheck source=/dev/null
         source /etc/os-release
         OS_ID="${ID:-unknown}"
-        OS_VERSION="${VERSION_ID:-unknown}"
         OS_NAME="${PRETTY_NAME:-unknown}"
     else
         fatal "无法检测操作系统 / Cannot detect OS"
@@ -164,14 +164,12 @@ detect_arch() {
 
 detect_gpu() {
     HAS_NVIDIA_GPU=false
-    HAS_AMD_GPU=false
 
     if command -v nvidia-smi &>/dev/null && nvidia-smi &>/dev/null; then
         HAS_NVIDIA_GPU=true
         GPU_INFO=$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null | head -1 || echo "Unknown GPU")
         success "检测到NVIDIA GPU / Detected NVIDIA GPU: ${GPU_INFO}"
     elif lspci 2>/dev/null | grep -qi "amd.*radeon\|radeon.*amd"; then
-        HAS_AMD_GPU=true
         info "检测到AMD GPU / Detected AMD GPU"
     else
         info "未检测到GPU，将使用CPU模式 / No GPU detected, will use CPU mode"
@@ -884,8 +882,10 @@ start_services() {
     cd "${INSTALL_DIR}"
 
     # 加载环境变量
+    set -a
     # shellcheck source=/dev/null
-    set -a; source "${ENV_FILE}"; set +a
+    source "${ENV_FILE}"
+    set +a
 
     # 拉取镜像
     info "拉取 Docker 镜像（可能需要几分钟）/ Pulling Docker images (may take a few minutes)..."
