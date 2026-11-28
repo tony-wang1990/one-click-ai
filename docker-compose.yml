@@ -1,0 +1,188 @@
+# =========================================
+# one-click-ai Docker Compose 配置
+# Version: 1.0.0
+# https://github.com/tony-wang1990/one-click-ai
+# =========================================
+
+
+# ===================
+# 网络配置 / Networks
+# ===================
+networks:
+  ai-network:
+    driver: bridge
+    name: one-click-ai-network
+    ipam:
+      driver: default
+      config:
+        - subnet: 172.20.0.0/24
+          gateway: 172.20.0.1
+
+# ===================
+# 数据卷 / Volumes
+# ===================
+volumes:
+  ollama_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${OLLAMA_DATA_DIR:-/opt/one-click-ai/data/ollama}
+    labels:
+      - "one-click-ai.volume=ollama"
+      - "one-click-ai.description=Ollama models and data"
+
+  webui_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${WEBUI_DATA_DIR:-/opt/one-click-ai/data/webui}
+    labels:
+      - "one-click-ai.volume=webui"
+      - "one-click-ai.description=Open-WebUI data and chat history"
+
+# ===================
+# 服务 / Services
+# ===================
+services:
+
+  # -------------------------
+  # Ollama - LLM推理引擎
+  # LLM Inference Engine
+  # -------------------------
+  ollama:
+    image: ollama/ollama:latest
+    container_name: one-click-ai-ollama
+    restart: unless-stopped
+    networks:
+      ai-network:
+        ipv4_address: 172.20.0.10
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      # 仅监听本地，不对外暴露 / Listen locally only, not exposed publicly
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:${OLLAMA_PORT:-11434}"
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+      - OLLAMA_ORIGINS=*
+      - OLLAMA_MAX_LOADED_MODELS=2
+      # GPU层数（-1=全部）/ GPU layers (-1=all)
+      - OLLAMA_NUM_GPU=-1
+      - TZ=${TZ:-Asia/Shanghai}
+    # GPU 支持（NVIDIA）/ GPU support (NVIDIA) - 按需取消注释 / Uncomment as needed
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:${OLLAMA_PORT:-11434}/api/tags || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+    labels:
+      - "one-click-ai.service=ollama"
+      - "one-click-ai.description=Ollama LLM inference engine"
+
+  # -------------------------
+  # Open-WebUI - Web界面
+  # Web Chat Interface
+  # -------------------------
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: one-click-ai-webui
+    restart: unless-stopped
+    networks:
+      ai-network:
+        ipv4_address: 172.20.0.11
+    volumes:
+      - webui_data:/app/backend/data
+    ports:
+      # 仅监听本地，通过Nginx访问 / Listen locally, accessed via Nginx
+      - "127.0.0.1:${WEBUI_PORT:-3000}:${WEBUI_PORT:-3000}"
+    environment:
+      # Ollama 连接配置 / Ollama connection
+      - OLLAMA_BASE_URL=http://ollama:${OLLAMA_PORT:-11434}
+      # WebUI 安全密钥 / WebUI secret key
+      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:?WEBUI_SECRET_KEY must be set in .env}
+      - PORT=${WEBUI_PORT:-3000}
+      # 允许注册（首次使用后建议关闭）/ Allow signup (disable after first use)
+      - ENABLE_SIGNUP=true
+      # 启用认证 / Enable authentication
+      - WEBUI_AUTH=true
+      # 允许的来源域名 / Allowed origins
+      - CORS_ALLOW_ORIGIN=https://${DOMAIN:-localhost}
+      # 时区 / Timezone
+      - TZ=${TZ:-Asia/Shanghai}
+      # RAG 功能（文档问答）/ RAG (document Q&A)
+      - RAG_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+      # 禁用遥测 / Disable telemetry
+      - SCARF_NO_ANALYTICS=true
+      - DO_NOT_TRACK=true
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:${WEBUI_PORT:-3000}/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+    labels:
+      - "one-click-ai.service=open-webui"
+      - "one-click-ai.description=Open-WebUI web interface"
+
+  # -------------------------
+  # Nginx - 反向代理 & SSL
+  # Reverse Proxy & SSL Termination
+  # -------------------------
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: one-click-ai-nginx
+    restart: unless-stopped
+    networks:
+      ai-network:
+        ipv4_address: 172.20.0.12
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # Nginx 配置目录 / Nginx config directory
+      - /etc/nginx/conf.d:/etc/nginx/conf.d:ro
+      # SSL 证书 / SSL certificates
+      - ${SSL_DIR:-/opt/one-click-ai/ssl}:/etc/nginx/ssl:ro
+      # Nginx 日志 / Nginx logs
+      - /var/log/nginx:/var/log/nginx
+      # ACME challenge（SSL证书续期）/ ACME challenge (SSL renewal)
+      - /var/www/html:/var/www/html:ro
+    depends_on:
+      open-webui:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
+    labels:
+      - "one-click-ai.service=nginx"
+      - "one-click-ai.description=Nginx reverse proxy with SSL"
